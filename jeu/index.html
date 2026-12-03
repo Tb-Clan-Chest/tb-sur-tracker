@@ -21,6 +21,16 @@ p{margin:6px 0;max-width:340px;line-height:1.45;font-size:15px;color:#e9dcc0}
 button{margin-top:18px;font-size:20px;font-weight:800;padding:14px 34px;border:0;border-radius:12px;background:linear-gradient(#f1c75b,#c8902a);color:#2a1a05;box-shadow:0 4px 0 #7a5212;cursor:pointer;font-family:inherit}
 .back{display:none;margin-top:16px;color:#e9dcc0;font-size:15px;text-decoration:underline;text-underline-offset:3px}
 .intracker .back{display:inline-block}
+.ov{overflow-y:auto;justify-content:flex-start;touch-action:pan-y}.ov::before,.ov::after{content:'';flex:1 0 0}
+#who{margin-top:10px;font-size:15px;color:#e9dcc0}#who a{color:#f1c75b;margin-left:8px;text-underline-offset:3px}
+#lb{margin-top:16px;width:min(92vw,380px)}#lb table{width:100%;border-collapse:collapse;font-size:14px;color:#f3e6c4}
+#lb caption{font-family:Georgia,"Times New Roman",serif;color:#f1c75b;font-size:17px;margin-bottom:6px}
+#lb td{padding:4px 5px;text-align:right;white-space:nowrap;border-top:1px solid rgba(241,199,91,.18)}
+#lb td.nm{text-align:left;max-width:0;width:100%;overflow:hidden;text-overflow:ellipsis}#lb small{color:#b9ab8c}
+#lb tr.moi td{color:#f1c75b;font-weight:800}#lb tr.gap td{text-align:center;color:#9a8f78;border-top:0}
+.ind{color:#c9bca0;font-style:italic;font-size:14px}.rec{color:#9dffa0;font-weight:900}
+#wq,#ws{width:min(86vw,340px);box-sizing:border-box;font-size:16px;padding:9px 10px;border-radius:10px;margin-top:10px;background:#0f1530;color:#f3e6c4;border:1px solid rgba(241,199,91,.6);font-family:inherit;-webkit-user-select:text;user-select:text}
+#ovWho{background:rgba(10,12,24,.97)}#ws option{padding:4px 2px}#wLater{margin-top:14px;color:#e9dcc0;font-size:15px;text-underline-offset:3px}
 button:active{transform:translateY(3px);box-shadow:0 1px 0 #7a5212}
 </style>
 </head>
@@ -34,14 +44,25 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #7a5212}
   <h1>La Charge du Clan</h1>
   <p>Glisse le doigt pour guider ta troupe.</p>
   <p>Les portes <b style="color:#7fb4ff">bleues</b> grossissent ton armée, les <b style="color:#ff7b6b">rouges</b> la font fondre. Écrase ou évite les bandes ennemies, puis abats le dragon au bout du chemin.</p>
+  <div id="who"></div>
   <button id="bStart" disabled>Chargement…</button>
+  <div id="lb"></div>
   <a class="back" href="../">← Retour à la salle du clan</a>
 </div>
 <div class="ov hide" id="ovEnd">
   <h1 id="eTitle"></h1>
   <p id="eText"></p>
+  <p id="eRang"></p>
   <button id="bNext"></button>
   <a class="back" href="../">← Retour à la salle du clan</a>
+</div>
+<div class="ov hide" id="ovWho">
+  <h1>Qui es-tu ?</h1>
+  <p>Choisis ton nom dans la liste des membres du clan. Ta meilleure partie entrera au classement.</p>
+  <input id="wq" type="search" placeholder="Rechercher un nom…" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <select id="ws" size="8"></select>
+  <button id="wOk" disabled>C’est moi</button>
+  <a id="wLater" href="#">Plus tard</a>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.module.js"}}</script>
 <script type="module">
@@ -335,7 +356,90 @@ function buildGate(e){
 function disposeObj(o){o.traverse(c=>{if(c.isMesh){if(![postGeo,beamGeo,capGeo,stakeGeo,tipGeo].includes(c.geometry))c.geometry.dispose();const m=c.material;if(m.map)m.map.dispose();if(!Object.values(mat).includes(m))m.dispose();}});scene.remove(o);}
 
 /* ---------- État ---------- */
-let st='menu',level=load('charge_lvl',1),gold=load('charge_gold',0),best=load('charge_best',0),goldAtStart=0;
+let st='menu',level=1,gold=0,best=null,goldAtStart=0;   // une partie commence toujours au niveau 1 avec 0 or
+
+/* ---------- Classement du clan (meilleure partie de chaque joueur) ---------- */
+const LOCAL=/^(127\.0\.0\.1|localhost)$/.test(location.hostname),QS=new URLSearchParams(location.search);
+const API={SuR:'https://script.google.com/macros/s/AKfycbwBZfI1tqGxC4Vnyzpclu_n1Q0N5lRgVS-ECK5aaXAjUbTX_jhPTw7sqTrXTVWVFM7KBQ/exec',SPA:'https://script.google.com/macros/s/AKfycbyW8kanaIm0whbGVeb7QLceavOZRhV_kkguD0KFOCi7TmfPvcnGmnWEi_xuhejR5JEFXw/exec'};
+const CLAN=(LOCAL&&QS.get('clan'))||(/\/tb-sur-tracker\//.test(location.pathname)?'SuR':/\/tb-spa-tracker\//.test(location.pathname)?'SPA':
+  location.port==='5557'?'SuR':location.port==='5556'?'SPA':null);
+const APIU=(LOCAL&&QS.get('api'))||API[CLAN]||null;
+const PAGE_MEMBRES=(LOCAL&&QS.get('membres'))||(/github\.io$/.test(location.hostname)?'../index.html':'/dashboard');
+const KJ='charge_joueur_'+CLAN,KP='charge_partie_'+CLAN,KE='charge_envoi_'+CLAN,KR='charge_record_'+CLAN;
+let moi=load(KJ,null),membres=null,partie=null;
+best=load(KR,null);
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nb=x=>Number(x).toLocaleString('fr-FR');
+const meilleure=(a,b)=>!b||a.niveau>b.niveau||(a.niveau===b.niveau&&a.or>b.or);
+function fetchT(u,o,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||8000);
+  return fetch(u,Object.assign({signal:c.signal,cache:'no-store',redirect:'follow'},o||{})).finally(()=>clearTimeout(t));}
+const poster=o=>fetchT(APIU,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)},12000).then(r=>r.json());
+async function chargerMembres(){
+  if(membres)return membres;
+  const h=await (await fetchT(PAGE_MEMBRES,{},12000)).text();
+  const m=h.match(/<script type="application\/json" id="sur-donnees"[^>]*>([\s\S]*?)<\/script>/);
+  const L=(JSON.parse(m[1]).joueurs||[]).filter(j=>j&&j.id&&!j.parti).map(j=>({id:String(j.id),nom:String(j.nom||j.id)}));
+  const c={};L.forEach(j=>c[j.nom]=(c[j.nom]||0)+1);
+  L.forEach(j=>j.aff=c[j.nom]>1?j.nom+' · '+j.id.slice(-4):j.nom);
+  L.sort((a,b)=>a.aff.localeCompare(b.aff,'fr',{sensitivity:'base'}));
+  return membres=L;}
+function majWho(){const w=$('who');
+  if(!CLAN){w.innerHTML='';return;}
+  w.innerHTML=moi?'Joueur : <b>'+esc(moi.aff||moi.nom)+'</b><a href="#" id="wChg">changer</a>':'<a href="#" id="wChg">Qui es-tu ? Choisis ton nom</a>';
+  $('wChg').onclick=e=>{e.preventDefault();ouvrirWho();};}
+function remplirWho(){const q=$('wq').value.trim().toLocaleLowerCase('fr'),sel=$('ws');
+  sel.innerHTML=(membres||[]).filter(j=>!q||j.aff.toLocaleLowerCase('fr').includes(q)).map(j=>'<option value="'+esc(j.id)+'"'+(moi&&moi.id===j.id?' selected':'')+'>'+esc(j.aff)+'</option>').join('');
+  $('wOk').disabled=!sel.value;}
+function ouvrirWho(){
+  chargerMembres().then(()=>{$('wq').value='';remplirWho();$('ovWho').classList.remove('hide');})
+    .catch(()=>{$('who').innerHTML='<span class="ind">Liste des membres indisponible</span>';});}
+$('wq').oninput=remplirWho;
+$('ws').onchange=()=>{$('wOk').disabled=!$('ws').value;};
+$('wOk').onclick=()=>{const j=(membres||[]).find(x=>x.id===$('ws').value);if(!j)return;
+  moi={id:j.id,nom:j.nom,aff:j.aff};save(KJ,moi);$('ovWho').classList.add('hide');majWho();rafraichirTop();};
+$('wLater').onclick=e=>{e.preventDefault();$('ovWho').classList.add('hide');};
+function afficherTop(j){const el=$('lb');
+  if(!CLAN)return void(el.innerHTML='');
+  if(!j)return void(el.innerHTML='<p class="ind">Classement indisponible</p>');
+  if(!j.top.length)return void(el.innerHTML='<p class="ind">Aucune partie au classement pour l’instant.</p>');
+  const L=j.top.concat(j.joueur&&j.joueur.rang>10?[j.joueur]:[]),c={};L.forEach(x=>(c[x.nom]=c[x.nom]||new Set()).add(x.id));
+  const tr=x=>'<tr'+(moi&&x.id===moi.id?' class="moi"':'')+'><td>'+x.rang+'</td><td class="nm">'+esc(x.nom)+(c[x.nom].size>1?' <small>'+esc(x.id.slice(-4))+'</small>':'')
+    +'</td><td>niv. '+x.niveau+'</td><td>'+nb(x.or)+' or</td></tr>';
+  el.innerHTML='<table><caption>Meilleures parties du clan '+esc(CLAN)+'</caption>'+j.top.map(tr).join('')
+    +(j.joueur&&j.joueur.rang>10?'<tr class="gap"><td colspan="4">…</td></tr>'+tr(j.joueur):'')+'</table>';}
+function rafraichirTop(){if(!APIU)return afficherTop(null);
+  fetchT(APIU+'?action=top'+(moi?'&id='+encodeURIComponent(moi.id):''),{},10000).then(r=>r.json())
+    .then(j=>afficherTop(j&&j.ok?j:null)).catch(()=>afficherTop(null));}
+function mettreEnAttente(e){const F=load(KE,[]);F.push(e);save(KE,F.slice(-20));}
+async function viderFile(){   // scores en attente (reseau coupe, partie interrompue) : renvoyes a la partie suivante
+  if(!APIU)return;const F=load(KE,[]);if(!F.length)return;const reste=[];
+  for(const e of F){try{const j=await poster(Object.assign({action:'score'},e));if(!j.ok||(!j.accepte&&j.motif==='trop_tot'))reste.push(e);}catch(x){reste.push(e);}}
+  const G=load(KE,[]).slice(F.length);save(KE,reste.concat(G));}
+function nouvellePartie(){level=1;gold=0;
+  partie={id:moi?moi.id:null,niveau:0,or:0,jeton:null,rec:false};save(KP,partie);
+  if(moi&&APIU){viderFile().catch(()=>{});const p=partie;
+    poster({action:'debut',id:moi.id}).then(j=>{if(j&&j.ok&&p===partie){p.jeton=j.jeton;save(KP,p);}}).catch(()=>{});}}
+function niveauGagne(){if(!partie)return;partie.niveau=level-1;partie.or=gold;
+  const s={niveau:partie.niveau,or:partie.or};if(meilleure(s,best)){best=s;save(KR,best);partie.rec=true;}save(KP,partie);}
+async function finPartie(){const p=partie;partie=null;save(KP,null);
+  const s={niveau:level-1,or:goldAtStart},er=$('eRang');
+  $('eText').innerHTML='Niveau atteint : <b>'+s.niveau+'</b> · Or : <b>'+nb(s.or)+'</b>'+(p&&p.rec?'<br><span class="rec">Nouveau record !</span>':'');
+  er.textContent='';
+  if(s.niveau<1||!p)return;
+  if(!p.id){er.innerHTML='<span class="ind">Choisis ton nom pour entrer au classement.</span>';return;}
+  if(!APIU)return;
+  const e={id:p.id,niveau:s.niveau,or:s.or,jeton:p.jeton};er.innerHTML='<span class="ind">Envoi au classement…</span>';
+  try{const j=await poster(Object.assign({action:'score'},e));
+    if(!j.ok)throw 0;
+    if(j.accepte)er.innerHTML='Rang dans le clan : <b>'+j.rang+'</b> / '+j.total+(j.record&&!p.rec?' · <span class="rec">Nouveau record !</span>':'');
+    else if(j.motif==='trop_tot'){mettreEnAttente(e);er.innerHTML='<span class="ind">Score envoyé à la prochaine partie.</span>';}
+    else er.innerHTML='<span class="ind">Score non retenu par le classement.</span>';
+  }catch(x){mettreEnAttente(e);er.innerHTML='<span class="ind">Classement indisponible — score envoyé à la prochaine partie.</span>';}}
+function initClassement(){
+  const pi=load(KP,null);if(pi&&pi.id&&pi.niveau>0)mettreEnAttente({id:pi.id,niveau:pi.niveau,or:pi.or,jeton:pi.jeton});save(KP,null);   // partie interrompue : perdue, score envoye
+  majWho();if(!CLAN)return afficherTop(null);
+  if(!moi)ouvrirWho();
+  Promise.resolve(viderFile()).catch(()=>{}).then(rafraichirTop);}
 let dist=0,n=10,px=0,ptx=0,ents=[],boss=null,parts=[],t=0,bossAcc=0,arrowAcc=0,fireAcc=0,endTimer=0,shake=0,camX=0,deathT=0;
 function goodOp(){const r=Math.random();if(r<0.55)return{op:'+',v:ri(4,10)+level*2};if(r<0.9)return{op:'×',v:2};return{op:'×',v:3};}
 function badOp(){return Math.random()<0.65?{op:'−',v:ri(4,10)+level*3}:{op:'÷',v:2};}
@@ -380,7 +484,7 @@ function startLevel(){
   castle.position.set(0,0,-boss.z*K-75);
   goldAtStart=gold;st='run';updHud();
 }
-function updHud(){$('hLvl').textContent='Niveau '+level;$('hGold').textContent='Or '+gold;$('hBest').textContent='Record '+best;}
+function updHud(){$('hLvl').textContent='Niveau '+level;$('hGold').textContent='Or '+gold;$('hBest').textContent='Record '+(best?'niv. '+best.niveau:'—');}
 function burst(x,y,z,col,cnt,spd){tmpC.set(col);for(let i=0;i<cnt;i++)parts.push({k:'b',x,y,z,vx:rnd(-1,1)*spd,vy:rnd(1,3)*spd,vz:rnd(-1,1)*spd,life:rnd(0.5,0.9),r:col});}
 const floaters=[];
 function floater(txt,col){const d=document.createElement('div');d.className='fl';d.textContent=txt;d.style.color=col;document.body.appendChild(d);floaters.push({d,life:1.1});}
@@ -428,10 +532,10 @@ function updateClash(dt){
 }
 function endGame(win){
   st='end';endTimer=win?1.6:1.0;$('bossbar').style.display='none';
-  if(win){const bonus=50*level+n*2;gold+=bonus;level++;save('charge_lvl',level);deathT=0.001;
+  if(win){const bonus=50*level+n*2;gold+=bonus;level++;niveauGagne();deathT=0.001;
     $('eTitle').textContent='Dragon abattu !';$('eText').textContent=n+' chevaliers survivants — +'+bonus+' or.';$('bNext').textContent='Niveau '+level;}
-  else{gold=goldAtStart;$('eTitle').textContent='Ta troupe est tombée';$('eText').textContent='Le niveau '+level+' t’attend. Choisis mieux tes portes !';$('bNext').textContent='Réessayer';}
-  if(gold>best){best=gold;save('charge_best',best);}save('charge_gold',gold);updHud();
+  else{gold=goldAtStart;$('eTitle').textContent='Ta troupe est tombée';$('bNext').textContent='Nouvelle partie';finPartie();}
+  if(win)$('eRang').textContent='';updHud();
 }
 
 /* ---------- Mise à jour ---------- */
@@ -533,10 +637,10 @@ window.addEventListener('pointermove',e=>{if(drag)ptx=ptx0+(e.clientX-dx0)/(Math
 for(const ev of ['pointerup','pointercancel'])window.addEventListener(ev,()=>{drag=false;});
 const keys={};window.addEventListener('keydown',e=>{keys[e.key]=true;});window.addEventListener('keyup',e=>{keys[e.key]=false;});
 setInterval(()=>{if(keys.ArrowLeft||keys.a)ptx-=0.05;if(keys.ArrowRight||keys.d)ptx+=0.05;},16);
-$('bStart').onclick=()=>{$('ovStart').classList.add('hide');startLevel();};
-$('bNext').onclick=()=>{$('ovEnd').classList.add('hide');startLevel();};
+$('bStart').onclick=()=>{$('ovStart').classList.add('hide');nouvellePartie();startLevel();};
+$('bNext').onclick=()=>{$('ovEnd').classList.add('hide');if(!partie)nouvellePartie();startLevel();};
 
-startLevel();st='menu';updHud();requestAnimationFrame(loop);
+startLevel();st='menu';updHud();initClassement();requestAnimationFrame(loop);
 window.__g={get st(){return st},get n(){return n},get level(){return level},get gold(){return gold},get best(){return best},get boss(){return boss},get ents(){return ents},get dist(){return dist},set ptx(v){ptx=v}};
 }
 }
